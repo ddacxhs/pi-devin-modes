@@ -1,0 +1,43 @@
+{
+  "name": "pi-devin-modes",
+  "version": "1.0.0",
+  "description": "Devin-style Ask and Plan modes extension for Pi (/ask, /plan, write_plan, exit_plan_mode, ask_user_question, todo_write).",
+  "type": "module",
+  "keywords": [
+    "pi-package",
+    "pi",
+    "pi-extension",
+    "ask-mode",
+    "plan-mode"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ddacxhs/pi-devin-modes.git"
+  },
+  "homepage": "https://github.com/ddacxhs/pi-devin-modes#readme",
+  "bugs": {
+    "url": "https://github.com/ddacxhs/pi-devin-modes/issues"
+  },
+  "files": [
+    "index.ts",
+    "src/",
+    "README*.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "pi": {
+    "extensions": [
+      "./index.ts"
+    ]
+  },
+  "scripts": {
+    "test": "node --test test/*.test.ts"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-agent-core": "*",
+    "@earendil-works/pi-ai": "*",
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*"
+  }
+}
