@@ -8,6 +8,30 @@ import path from "node:path";
 export type AgentMode = "normal" | "ask" | "plan";
 export type TodoStatus = "pending" | "in_progress" | "completed" | "cancelled";
 
+/**
+ * Parse a user-supplied mode name (case-insensitive) into an AgentMode.
+ * Supports aliases "code" and "default" for "normal".
+ */
+export function parseAgentMode(input: string): AgentMode | null {
+	const normalized = input.trim().toLowerCase();
+	if (normalized === "normal" || normalized === "code" || normalized === "default") {
+		return "normal";
+	}
+	if (normalized === "ask" || normalized === "plan") {
+		return normalized;
+	}
+	return null;
+}
+
+/**
+ * Return the next mode in the manual cycle: normal → ask → plan → normal.
+ */
+export function getNextMode(mode: AgentMode): AgentMode {
+	if (mode === "normal") return "ask";
+	if (mode === "ask") return "plan";
+	return "normal";
+}
+
 export interface TodoItem {
 	id: string;
 	content: string;
@@ -37,6 +61,8 @@ export const ALWAYS_AVAILABLE_EXTENSION_TOOLS: readonly string[] = ["ask_user_qu
 export const ALWAYS_AVAILABLE_EXTENSION_TOOL_SET = new Set<string>(ALWAYS_AVAILABLE_EXTENSION_TOOLS);
 export const PLAN_ONLY_TOOLS: readonly string[] = ["write_plan", "exit_plan_mode"];
 export const PLAN_ONLY_TOOL_SET = new Set<string>(PLAN_ONLY_TOOLS);
+export const ALL_DEVIN_MODE_TOOLS: readonly string[] = [...PLAN_ONLY_TOOLS, ...ALWAYS_AVAILABLE_EXTENSION_TOOLS];
+export const ALL_DEVIN_MODE_TOOL_SET = new Set<string>(ALL_DEVIN_MODE_TOOLS);
 
 export interface ToolMetaLike {
 	name: string;
@@ -182,11 +208,11 @@ export function buildAskModePrompt(
 	optionsOrOneShot:
 		| boolean
 		| {
-				isOneShot: boolean;
+				isOneShot?: boolean;
 				tools?: Partial<PromptToolAvailability>;
-		  },
+		  } = {},
 ): string {
-	const isOneShot = typeof optionsOrOneShot === "boolean" ? optionsOrOneShot : optionsOrOneShot.isOneShot;
+	const isOneShot = typeof optionsOrOneShot === "boolean" ? optionsOrOneShot : optionsOrOneShot.isOneShot === true;
 	const tools: PromptToolAvailability = {
 		hasGrep: false,
 		hasFind: false,
@@ -200,7 +226,7 @@ export function buildAskModePrompt(
 	};
 
 	const intro = isOneShot
-		? "You are answering a one-shot `/ask` query in **ask mode** (active for this turn, overriding any earlier mode state in history). Focus on answering the user's question clearly and thoroughly. Do NOT make any code changes."
+		? "You are answering a one-shot `/devin-ask` query in **ask mode** (active for this turn, overriding any earlier mode state in history). Focus on answering the user's question clearly and thoroughly. Do NOT make any code changes."
 		: "You are in **ask mode** (active right now, overriding any earlier mode state in history). Focus on answering the user's question clearly and thoroughly. Do NOT make any code changes.";
 
 	const exploreBuiltins = getExploreBuiltins(tools);
@@ -224,8 +250,8 @@ export function buildAskModePrompt(
 	);
 
 	const editGuidance = isOneShot
-		? "5. **When asked to edit files** — do not attempt to call write tools; explain that `/ask` runs in read-only Ask mode, suggest the approach or code snippet, and remind the user they can resend the request without `/ask` to apply changes"
-		: "5. **When asked to edit files** — do not attempt to call write tools; explain that Ask mode is read-only, suggest the approach or code snippet, and remind the user they can run `/ask` (or press `Ctrl+Alt+A`) to exit Ask mode";
+		? "5. **When asked to edit files** — do not attempt to call write tools; explain that `/devin-ask` runs in read-only Ask mode, suggest the approach or code snippet, and remind the user they can resend the request without `/devin-ask` to apply changes"
+		: "5. **When asked to edit files** — do not attempt to call write tools; explain that Ask mode is read-only, suggest the approach or code snippet, and remind the user they can switch modes via `/devin-mode`, `/devin-ask`, `Ctrl+Alt+A`, or `Ctrl+Alt+M` to exit Ask mode";
 
 	return `## Mode: Ask
 
@@ -323,7 +349,11 @@ Once you have asked any clarifying questions using \`ask_user_question\` and are
 			: `### Phase 5: Call ExitPlanMode
 Once you have resolved any clarifying questions with the user and are satisfied with your final plan, call \`exit_plan_mode\` to signal that you're done planning and ready for user approval.`
 		: `### Phase 5: Ready for Review
-Once you are satisfied with your final plan, present it clearly and let the user know they can exit Plan mode with \`/plan\` (or press \`Ctrl+Alt+P\`) to proceed with implementation.`;
+Once you are satisfied with your final plan, present it clearly and let the user know they can exit Plan mode with \`/devin-plan\` (or press \`Ctrl+Alt+P\`) to proceed with implementation.`;
+
+	const approvalPhrase = tools.hasExitPlanMode
+		? "approves the plan via `exit_plan_mode`"
+		: "approves the plan and exits Plan mode";
 
 	return `## Mode: Plan
 
@@ -331,7 +361,8 @@ You are in **planning mode** (active right now, overriding any earlier mode stat
 
 ### Constraints
 - Do NOT edit any files except your plan file in the plans directory (\`.pi/plans/\`) via \`write_plan\` (even if \`edit\`/\`write\` appear in the tool list, calls to them are blocked)
-- Prefer read-only commands with the \`bash\` tool (e.g. \`git log\`, \`git diff\`, \`rg\`, \`fd\`, \`ls\`) - commands that write files or mutate state require explicit user approval before they run
+- Do NOT attempt to implement or execute changes until the user explicitly ${approvalPhrase}
+- Use ONLY read-only commands with the \`bash\` tool (e.g. \`git log\`, \`git diff\`, \`rg\`, \`fd\`, \`ls\`) - mutating or non-read-only commands are strictly blocked until the user ${approvalPhrase}
 - MCP and extension tools may be used for research, but only tools annotated as read-only (\`readOnlyHint: true\`) can be called
 - Do NOT commit, push, or modify configuration
 - Focus exclusively on understanding and planning
@@ -462,6 +493,13 @@ export function formatTodoSummary(todos: readonly TodoItem[]): string {
 	return todos
 		.map((item, index) => `${index + 1}. ${TODO_STATUS_ICON[item.status]} [${item.status}] ${item.content} (${item.id})`)
 		.join("\n");
+}
+
+/**
+ * Return true when the todo list is non-empty and every item is in a terminal state (completed or cancelled).
+ */
+export function areAllTodosDone(todos: readonly TodoItem[]): boolean {
+	return todos.length > 0 && todos.every((item) => item.status === "completed" || item.status === "cancelled");
 }
 
 /**

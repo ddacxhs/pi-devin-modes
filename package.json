@@ -1,7 +1,7 @@
 {
   "name": "pi-devin-modes",
-  "version": "1.0.0",
-  "description": "Devin-style Ask and Plan modes extension for Pi (/ask, /plan, write_plan, exit_plan_mode, ask_user_question, todo_write).",
+  "version": "1.1.0",
+  "description": "Devin-style Ask and Plan modes extension for Pi (/devin-mode, /devin-ask, /devin-plan, write_plan, exit_plan_mode, ask_user_question, todo_write).",
   "type": "module",
   "keywords": [
     "pi-package",

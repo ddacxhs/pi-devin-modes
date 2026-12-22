@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { describe, it } from "node:test";
 import {
+	areAllTodosDone,
 	buildAskModePrompt,
 	buildNormalModeExitNotice,
 	buildPlanExecutionPrompt,
@@ -11,9 +12,11 @@ import {
 	formatPlanMarkdown,
 	formatTodoSummary,
 	formatTodoWidgetLines,
+	getNextMode,
 	isSafeReadOnlyCommand,
 	isToolAllowedInAskMode,
 	isToolAllowedInPlanMode,
+	parseAgentMode,
 	resolveSafePlanPath,
 	slugifyPlanTitle,
 	splitShellSegments,
@@ -141,14 +144,59 @@ describe("plan file and todo helpers", () => {
 		]);
 		assert.equal(formatTodoSummary([]), "No todos.");
 	});
+
+	it("detects when all todos are in a terminal state", () => {
+		assert.equal(areAllTodosDone([]), false);
+		assert.equal(
+			areAllTodosDone([
+				{ id: "1", content: "Done 1", status: "completed" },
+				{ id: "2", content: "Done 2", status: "completed" },
+			]),
+			true,
+		);
+		assert.equal(
+			areAllTodosDone([
+				{ id: "1", content: "Done", status: "completed" },
+				{ id: "2", content: "Dropped", status: "cancelled" },
+			]),
+			true,
+		);
+		assert.equal(
+			areAllTodosDone([
+				{ id: "1", content: "Done", status: "completed" },
+				{ id: "2", content: "Todo", status: "pending" },
+			]),
+			false,
+		);
+		assert.equal(
+			areAllTodosDone([
+				{ id: "1", content: "Done", status: "completed" },
+				{ id: "2", content: "Working", status: "in_progress" },
+			]),
+			false,
+		);
+	});
+	it("parses agent mode names and cycles modes in order", () => {
+		assert.equal(parseAgentMode("normal"), "normal");
+		assert.equal(parseAgentMode(" CODE "), "normal");
+		assert.equal(parseAgentMode("Default"), "normal");
+		assert.equal(parseAgentMode("ask"), "ask");
+		assert.equal(parseAgentMode("Plan"), "plan");
+		assert.equal(parseAgentMode("invalid"), null);
+		assert.equal(parseAgentMode(""), null);
+
+		assert.equal(getNextMode("normal"), "ask");
+		assert.equal(getNextMode("ask"), "plan");
+		assert.equal(getNextMode("plan"), "normal");
+	});
 });
 
 describe("Devin-aligned prompt builders", () => {
-	it("builds Ask mode prompt with conditional tool bullets and one-shot guidance", () => {
+	it("builds Ask mode prompt with conditional tool bullets and persistent mode guidance", () => {
 		const tools = detectPromptToolAvailability(["read", "grep", "find", "ls", "bash", "ask_user_question", "todo_write", "mcp__web__web_search"]);
-		const persistentPrompt = buildAskModePrompt({ isOneShot: false, tools });
+		const persistentPrompt = buildAskModePrompt({ tools });
 		const oneShotPrompt = buildAskModePrompt({ isOneShot: true, tools });
-		const minimalPrompt = buildAskModePrompt(false);
+		const minimalPrompt = buildAskModePrompt();
 
 		for (const prompt of [persistentPrompt, oneShotPrompt]) {
 			assert.match(prompt, /^## Mode: Ask/m);
@@ -170,9 +218,12 @@ describe("Devin-aligned prompt builders", () => {
 		assert.match(minimalPrompt, /Use `read` to explore and understand the codebase/);
 		assert.doesNotMatch(minimalPrompt, /Use `grep`/);
 
+		assert.match(persistentPrompt, /`\/devin-mode`/);
+		assert.match(persistentPrompt, /`\/devin-ask`/);
 		assert.match(persistentPrompt, /Ctrl\+Alt\+A/);
-		assert.match(oneShotPrompt, /one-shot `\/ask` query in \*\*ask mode\*\*/);
-		assert.match(oneShotPrompt, /without `\/ask`/);
+		assert.match(persistentPrompt, /Ctrl\+Alt\+M/);
+		assert.match(oneShotPrompt, /one-shot `\/devin-ask` query in \*\*ask mode\*\*/);
+		assert.match(oneShotPrompt, /without `\/devin-ask`/);
 	});
 
 	it("builds Plan mode prompt matching Devin workflow and conditional tool degradation", () => {
@@ -208,6 +259,7 @@ describe("Devin-aligned prompt builders", () => {
 		assert.match(fullPrompt, /`ask_user_question`/);
 		assert.match(fullPrompt, /`todo_write`/);
 		assert.match(fullPrompt, /`web_search`/);
+		assert.match(fullPrompt, /strictly blocked until the user approves the plan/i);
 
 		const degradedPrompt = buildPlanModePrompt({
 			tools: {
@@ -229,6 +281,7 @@ describe("Devin-aligned prompt builders", () => {
 		assert.match(degradedPrompt, /present your complete Markdown plan directly/i);
 		assert.match(degradedPrompt, /Ask concise clarifying questions directly/i);
 		assert.match(degradedPrompt, /### Phase 5: Ready for Review/);
+		assert.match(degradedPrompt, /`\/devin-plan`/);
 
 		const execPrompt = buildPlanExecutionPrompt(
 			{ title: "Demo", summary: "Do work", relativePath: ".pi/plans/2026-12-18-demo.md" },

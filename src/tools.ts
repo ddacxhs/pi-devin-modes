@@ -2,8 +2,11 @@
  * Tool registrations for pi-devin-modes:
  * - write_plan (Plan-only)
  * - exit_plan_mode (Plan-only)
- * - ask_user_question (always available, readOnlyHint: true)
- * - todo_write (always available, readOnlyHint: true)
+ * - ask_user_question (readOnlyHint: true)
+ * - todo_write (readOnlyHint: true)
+ *
+ * All 4 tools default to `defaultActive: false` so Pi starts with zero plugin
+ * overhead until the user manually switches mode or passes `--ask` / `--plan`.
  */
 
 import fs from "node:fs";
@@ -66,14 +69,14 @@ function errorResult<T>(text: string, details?: T) {
 }
 
 export function registerDevinModeTools(pi: ExtensionAPI, controller: DevinModeToolsController): void {
-	// 1. write_plan (Plan-only, frozen in active tool list for prompt caching)
+	// 1. write_plan (Plan-only; inactive until plugin is activated, then kept frozen for prompt caching)
 	pi.registerTool({
 		name: "write_plan",
 		label: "Write Plan",
 		description:
 			"[Plan mode only] Create or overwrite the full implementation plan Markdown file in `.pi/plans/`. Only callable while Plan mode is active.",
 		promptSnippet: "[Plan mode only] Create or update the Markdown implementation plan in .pi/plans/",
-		defaultActive: true,
+		defaultActive: false,
 		parameters: {
 			type: "object",
 			properties: {
@@ -86,7 +89,7 @@ export function registerDevinModeTools(pi: ExtensionAPI, controller: DevinModeTo
 		async execute(_toolCallId, rawParams, _signal, _onUpdate, ctx) {
 			if (controller.getEffectiveMode() !== "plan") {
 				return errorResult(
-					"write_plan is only available in Plan mode. Enter Plan mode with /plan or Ctrl+Alt+P first.",
+					"write_plan is only available in Plan mode. Enter Plan mode with /devin-plan, /devin-mode plan, or Ctrl+Alt+P first.",
 				);
 			}
 
@@ -122,14 +125,14 @@ export function registerDevinModeTools(pi: ExtensionAPI, controller: DevinModeTo
 		},
 	});
 
-	// 2. exit_plan_mode (Plan-only, frozen in active tool list for prompt caching)
+	// 2. exit_plan_mode (Plan-only; inactive until plugin is activated, then kept frozen for prompt caching)
 	pi.registerTool({
 		name: "exit_plan_mode",
 		label: "Exit Plan Mode",
 		description:
 			"[Plan mode only] Signal that planning is complete and ask the user to approve, refine, or stay in Plan mode. Only callable while Plan mode is active.",
 		promptSnippet: "[Plan mode only] Finish planning and request user approval to exit Plan mode",
-		defaultActive: true,
+		defaultActive: false,
 		parameters: {
 			type: "object",
 			properties: {
@@ -150,7 +153,7 @@ export function registerDevinModeTools(pi: ExtensionAPI, controller: DevinModeTo
 
 			if (!ctx.hasUI) {
 				return textResult(
-					"No interactive UI available to request approval. Present your plan in text and let the user exit Plan mode with /plan.",
+					"No interactive UI available to request approval. Present your plan in text and let the user exit Plan mode with /devin-mode normal or /devin-plan.",
 					{ approved: false, action: "no_ui", plan: currentPlan },
 				);
 			}
@@ -215,14 +218,14 @@ export function registerDevinModeTools(pi: ExtensionAPI, controller: DevinModeTo
 		},
 	});
 
-	// 3. ask_user_question (always available, read-only)
+	// 3. ask_user_question (read-only; inactive until plugin is activated, then kept frozen for prompt caching)
 	pi.registerTool({
 		name: "ask_user_question",
 		label: "Ask User Question",
 		description:
 			"Ask the user 1 to 4 structured multiple-choice questions to clarify requirements, scope, or design decisions.",
 		promptSnippet: "Ask the user 1-4 structured multiple-choice questions to clarify requirements or decisions",
-		defaultActive: true,
+		defaultActive: false,
 		annotations: { readOnlyHint: true },
 		parameters: {
 			type: "object",
@@ -395,14 +398,14 @@ export function registerDevinModeTools(pi: ExtensionAPI, controller: DevinModeTo
 		},
 	});
 
-	// 4. todo_write (always available, read-only)
+	// 4. todo_write (read-only; inactive until plugin is activated, then kept frozen for prompt caching)
 	pi.registerTool({
 		name: "todo_write",
 		label: "Todo Write",
 		description:
 			"Replace the session todo list to track open questions, exploration findings, or implementation steps.",
 		promptSnippet: "Create or update the structured todo list to track open questions, research findings, or plan steps",
-		defaultActive: true,
+		defaultActive: false,
 		annotations: { readOnlyHint: true },
 		parameters: {
 			type: "object",
